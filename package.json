@@ -1,0 +1,21 @@
+{
+  "name": "rivercamdlsystem",
+  "version": "1.0.0",
+  "description": "JMA warning log and MLIT river camera history viewer/exporter",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aki0429/rivercamdlsystem.git"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "build:index": "node src/build-index.js",
+    "test": "node --test",
+    "check": "node --check src/index.js && node --check src/core.js && node --check src/build-index.js && node --check public/app.js && node --check public/slideshow-export.js && node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

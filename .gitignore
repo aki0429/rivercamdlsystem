@@ -1,0 +1,30 @@
+# Local configuration / secrets
+config.json
+.env
+.env.*
+!.env.example
+
+# Runtime-generated data
+Main/
+cache/
+backup-*/
+
+# Generated downloads and media
+*.mp4
+*.gif
+*.zip
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.avif
+
+# Dependencies, logs, temporary files
+node_modules/
+npm-debug.log*
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

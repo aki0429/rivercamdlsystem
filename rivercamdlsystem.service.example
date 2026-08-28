@@ -1,0 +1,17 @@
+[Unit]
+Description=RiverCam DL System
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rivercam
+Group=rivercam
+WorkingDirectory=/opt/rivercamdlsystem
+ExecStart=/usr/bin/node /opt/rivercamdlsystem/src/index.js
+Restart=always
+RestartSec=10
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

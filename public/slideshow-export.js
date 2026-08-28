@@ -1,0 +1,103 @@
+const $ = id => document.getElementById(id);
+const ids = (new URLSearchParams(location.search).get('cams') || '').split(',').filter(id => /^\d{6,15}$/.test(id));
+let valid = [];
+
+function localValue(date) {
+  return new Date(date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function setPeriod(hours, button) {
+  const end = new Date();
+  end.setMinutes(Math.floor(end.getMinutes() / 5) * 5, 0, 0);
+  $('end').value = localValue(end);
+  $('start').value = localValue(new Date(end - hours * 3600000));
+  document.querySelectorAll('.period-picker button').forEach(item => item.classList.toggle('active', item === button));
+}
+
+function renderCameras(cameras) {
+  const root = $('cameras');
+  root.replaceChildren();
+  if (!cameras.length) {
+    root.textContent = '有効なカメラがありません';
+    return;
+  }
+  const list = document.createElement('ul');
+  for (const camera of cameras) {
+    const item = document.createElement('li');
+    item.textContent = `${camera.prefecture} ${camera.municipality} / ${camera.name}（${camera.id}）`;
+    list.append(item);
+  }
+  root.append(list);
+}
+
+async function init() {
+  setPeriod(6, document.querySelector('[data-hours="6"]'));
+  document.querySelectorAll('.period-picker button').forEach(button => {
+    button.onclick = () => setPeriod(Number(button.dataset.hours), button);
+  });
+  try {
+    const response = await fetch('/api/cameras');
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const cameras = await response.json();
+    const map = new Map(cameras.map(camera => [camera.id, camera]));
+    valid = ids.map(id => map.get(id)).filter(Boolean);
+    renderCameras(valid);
+    $('save').disabled = !valid.length;
+    $('status').textContent = `${valid.length}台を保存します`;
+  } catch (error) {
+    $('status').textContent = `接続エラー: ${error.message}`;
+  }
+}
+
+function wait(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+$('save').onclick = async () => {
+  const button = $('save');
+  button.disabled = true;
+  $('result').textContent = '処理を開始しています…';
+  try {
+    const response = await fetch('/api/cameras/zip', {
+      method: 'POST',
+      headers: {'content-type': 'application/json'},
+      body: JSON.stringify({
+        cameraIds: valid.map(camera => camera.id),
+        start: $('start').value,
+        end: $('end').value,
+        intervalMinutes: Number($('interval').value),
+        fps: Number($('fps').value),
+        format: $('format').value
+      })
+    });
+    const created = await response.json();
+    if (!response.ok) throw new Error(created.error || `HTTP ${response.status}`);
+    let job;
+    for (;;) {
+      await wait(1500);
+      const statusResponse = await fetch(`/api/export-jobs/${encodeURIComponent(created.jobId)}`);
+      job = await statusResponse.json();
+      if (!statusResponse.ok) throw new Error(job.error || `HTTP ${statusResponse.status}`);
+      const percent = job.total ? Math.round(job.completed / job.total * 100) : 0;
+      $('result').textContent = `${job.current}　${job.completed}/${job.total || '?'}台（${percent}%）`;
+      if (job.state === 'done') break;
+      if (job.state === 'error') throw new Error(job.error || '処理に失敗しました');
+    }
+    const download = await fetch(`/api/export-jobs/${encodeURIComponent(created.jobId)}/download`);
+    if (!download.ok) throw new Error(await download.text());
+    const blob = await download.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `rivercam-slideshow-${Date.now()}.zip`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    $('result').textContent = `保存が完了しました（成功 ${job.success}台）`;
+  } catch (error) {
+    $('result').textContent = `失敗: ${error.message}`;
+  } finally {
+    button.disabled = false;
+  }
+};
+
+init();

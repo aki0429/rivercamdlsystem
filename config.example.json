@@ -1,0 +1,11 @@
+{
+  "host": "127.0.0.1",
+  "port": 8787,
+  "mainDirectory": "./Main",
+  "rivercamBaseUrl": "https://tool.ikunocam.net/rivercam",
+  "warningPollSeconds": 60,
+  "captureConcurrency": 6,
+  "minimumStartLevel": 3,
+  "stopBelowLevel": 3,
+  "cameraIndexRefreshHours": 24
+}
