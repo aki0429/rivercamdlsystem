@@ -126,7 +126,7 @@ test('legacy warning codes and names are not used as R8 level fallbacks', () => 
     {code: '10', name: '大雨注意報', status: '発表'},
     {code: '03', name: '大雨警報', status: '発表'},
     {code: '33', name: '大雨特別警報', status: '発表'},
-    {code: '49', name: '土砂災害警戒情報', status: '発表'}
+    {code: '49', name: '廃止済みの旧情報', status: '発表'}
   ]);
   assert.deepEqual(result, emptyR8Result);
 });
