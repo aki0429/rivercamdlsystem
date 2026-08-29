@@ -4,7 +4,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import os from 'node:os';
-import { loadConfig, ROOT, safeName, fetchJson, mapLimit, readResponseBuffer, warningDetails, writeJsonAtomic } from './core.js';
+import { loadConfig, ROOT, safeName, fetchJson, mapLimit, readResponseBuffer, WARNING_CLASSIFICATION_VERSION, warningDetails, writeJsonAtomic } from './core.js';
 
 const config=await loadConfig(), main=path.resolve(ROOT,config.mainDirectory), publicDir=path.join(ROOT,'public'), warningLogFile=path.join(main,'warning-log.json'), attributionFont=path.join(ROOT,'assets','NotoSansCJKjp-Regular.otf');
 const MAX_IMAGE_BYTES=20*1024*1024,ALLOWED_IMAGE_HOSTS=new Set(['cam.river.go.jp']);
@@ -105,9 +105,20 @@ function currentWarnings(payload){
 async function appendWarningLog(warnings){
   const now=new Date(),cutoff=now.getTime()-30*86400000;
   warningLog=warningLog.filter(entry=>new Date(entry.at).getTime()>=cutoff);
-  const activeWarnings=[...warnings.values()].filter(item=>item.level>=config.minimumStartLevel).map(({code,name,level,label,rainLevel,landslideLevel,reportDatetime,publishingOffice})=>({code,name,level,label,rainLevel,landslideLevel,reportDatetime,publishingOffice}));
-  const signature=JSON.stringify(activeWarnings.map(item=>[item.code,item.level,item.label]).sort());
-  if(signature!==warningLog.at(-1)?.signature)warningLog.push({at:now.toISOString(),signature,active:activeWarnings});
+  const activeWarnings=[...warnings.values()].filter(item=>item.level>=config.minimumStartLevel).map(({
+    code,name,classificationVersion,level,label,rainLevel,landslideLevel,
+    rainCurrentLevel,rainForecastLevel,landslideCurrentLevel,landslideForecastLevel,
+    reportDatetime,publishingOffice
+  })=>({
+    code,name,classificationVersion,level,label,rainLevel,landslideLevel,
+    rainCurrentLevel,rainForecastLevel,landslideCurrentLevel,landslideForecastLevel,
+    reportDatetime,publishingOffice
+  }));
+  const signature=JSON.stringify([WARNING_CLASSIFICATION_VERSION,...activeWarnings.map(item=>[
+    item.code,item.level,item.label,item.rainCurrentLevel,item.rainForecastLevel,
+    item.landslideCurrentLevel,item.landslideForecastLevel
+  ]).sort()]);
+  if(signature!==warningLog.at(-1)?.signature)warningLog.push({at:now.toISOString(),classificationVersion:WARNING_CLASSIFICATION_VERSION,signature,active:activeWarnings});
   await writeJsonAtomic(warningLogFile,warningLog);
 }
 async function poll(){if(running)return;running=true;try{
@@ -116,7 +127,7 @@ async function poll(){if(running)return;running=true;try{
   for(const code of [...active.keys()])if(!warnings.has(code))active.delete(code);
   await appendWarningLog(warnings);
   const allWarningLevels=[...warnings.values()].filter(w=>w.level>0);
-  await writeJsonAtomic(path.join(main,'status.json'),{updatedAt:lastPoll,dataSource:'https://www.jma.go.jp/bosai/warning/data/r8/map.json',warningLevels:allWarningLevels,activeWarnings:[...active.values()],warningLogRetentionDays:30,storedImages:false});
+  await writeJsonAtomic(path.join(main,'status.json'),{updatedAt:lastPoll,dataSource:'https://www.jma.go.jp/bosai/warning/data/r8/map.json',classificationVersion:WARNING_CLASSIFICATION_VERSION,warningLevels:allWarningLevels,activeWarnings:[...active.values()],warningLogRetentionDays:30,storedImages:false});
   console.log(`${lastPoll}: rain/landslide=${allWarningLevels.length}, active=${active.size}, warningLog=${warningLog.length}`);
 }catch(e){console.error('poll failed',e)}finally{running=false}}
 function historyDate(value){const source=String(value||'');if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(source))throw new Error('日時が不正です');const normalized=source.length===16?`${source}:00`:source,date=new Date(`${normalized}+09:00`);if(Number.isNaN(date.getTime()))throw new Error('日時が不正です');return date}
@@ -237,7 +248,7 @@ function serve(req,res){
   res.setHeader('content-security-policy',"default-src 'self'; img-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
   res.setHeader('permissions-policy','camera=(), microphone=(), geolocation=()');
   if(req.method==='GET'&&url.pathname==='/api/cameras'){const list=cameras.map(({id,name,municipality,prefecture,municipalityCode,prefectureCode})=>({id,name,municipality,prefecture,municipalityCode,prefectureCode})).sort((a,b)=>`${a.prefecture}${a.municipality}${a.name}`.localeCompare(`${b.prefecture}${b.municipality}${b.name}`,'ja'));const body=JSON.stringify(list);res.writeHead(200,{'content-type':'application/json; charset=utf-8','content-length':Buffer.byteLength(body),'cache-control':'no-cache'}).end(body);return}
-  if(req.method==='GET'&&url.pathname==='/api/warnings'){const body=JSON.stringify(warningLog.map(({signature,...entry})=>entry));res.writeHead(200,{'content-type':'application/json; charset=utf-8','content-length':Buffer.byteLength(body),'cache-control':'no-cache'}).end(body);return}
+  if(req.method==='GET'&&url.pathname==='/api/warnings'){const body=JSON.stringify(warningLog.filter(entry=>entry.classificationVersion===WARNING_CLASSIFICATION_VERSION).map(({signature,...entry})=>entry));res.writeHead(200,{'content-type':'application/json; charset=utf-8','content-length':Buffer.byteLength(body),'cache-control':'no-cache'}).end(body);return}
   if(req.method==='GET'&&url.pathname.startsWith('/api/current/')){currentImage(res,url.pathname.split('/').pop());return}
   if(req.method==='GET'&&url.pathname==='/api/history/image'){historyImage(res,url);return}
   if(req.method==='POST'&&(url.pathname==='/api/municipality/zip'||url.pathname==='/api/cameras/zip')){readRequestJson(req).then(body=>{const job=createExportJob(body),response=JSON.stringify({jobId:job.id});res.writeHead(202,{'content-type':'application/json; charset=utf-8','content-length':Buffer.byteLength(response),'cache-control':'no-store'}).end(response)}).catch(error=>res.writeHead(400,{'content-type':'application/json; charset=utf-8'}).end(JSON.stringify({error:error.message})));return}

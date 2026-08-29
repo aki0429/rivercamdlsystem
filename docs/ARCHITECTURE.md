@@ -50,9 +50,22 @@ assets/
 
 ## 警報データ
 
-`currentWarnings()`は気象庁R8形式の`class20Items`を市区町村コードごとにまとめます。`warningDetails()`が大雨・土砂災害の内部レベルを計算します。
+`currentWarnings()`は気象庁R8形式の`class20Items`を市区町村コードごとにまとめます。`warningDetails()`は令和8年5月29日運用開始の新体系に従い、次のプロパティだけを判定します。
 
-警報ログは、対象地域・レベル・表示名から作る署名が前回から変わった場合だけ追加されます。30日より古いログは次のポーリング時に削除されます。
+- `大雨浸水危険度`
+- `土砂災害危険度`
+
+`significancyPart.locals[].code`を現在レベル、`criteriaPeriod.locals[].code`を予測レベルとして読み、`21 / 31 / 41 / 51`をレベル`2 / 3 / 4 / 5`へ直接対応させます。旧警報コードや旧情報名によるフォールバック判定は行いません。
+
+発表情報の名称と`level`は現在値（`significancyPart`）だけで決定します。予測値（`criteriaPeriod`）は現在情報を繰り上げず、次の内訳として別に残します。
+
+- `rainCurrentLevel` / `rainForecastLevel`
+- `landslideCurrentLevel` / `landslideForecastLevel`
+- `classificationVersion: "jma-r8-levels-2026-05"`
+
+警報ログは、分類バージョン・対象地域・レベル・表示名から作る署名が前回から変わった場合だけ追加されます。30日より古いログは次のポーリング時に削除されます。旧分類の履歴はJSONファイル内に保持しますが、現行APIでは新分類バージョンの履歴だけを返します。
+
+詳細は[`JMA_R8_WARNING_LEVELS.md`](JMA_R8_WARNING_LEVELS.md)を参照してください。
 
 ## カメラマスター
 

@@ -228,7 +228,10 @@ async function loadWarningLog() {
       button.type = 'button';
       const warningClass = item.level >= 5 ? 'is-special' : item.level === 4 ? 'is-danger' : item.level === 3 ? 'is-warning' : 'is-advisory';
       button.className = `warning-region ${warningClass}`;
-      button.textContent = `${item.name}: ${item.label}`;
+      const forecasts = [];
+      if (item.rainForecastLevel > item.rainCurrentLevel) forecasts.push(`大雨 現在L${item.rainCurrentLevel || 0}→予測L${item.rainForecastLevel}`);
+      if (item.landslideForecastLevel > item.landslideCurrentLevel) forecasts.push(`土砂災害 現在L${item.landslideCurrentLevel || 0}→予測L${item.landslideForecastLevel}`);
+      button.textContent = `${item.name}: ${item.label}${forecasts.length ? `（${forecasts.join('、')}）` : ''}`;
       button.onclick = () => showWarningRegionCameras(item);
       regions.append(button);
     }

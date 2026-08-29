@@ -86,14 +86,27 @@ RECORDER_CONFIG=/path/to/config.json npm start
 | `stopBelowLevel` | `3` | 対象状態を終了する内部しきい値 |
 | `cameraIndexRefreshHours` | `24` | カメラマスターの更新間隔（時間） |
 
-### 警報レベルの扱い
+### 令和8年（2026年）新体系の警報レベル
 
-このアプリ内では、表示と記録のために次のように分類します。
+本アプリは、令和8年5月29日に運用が始まった新たな防災気象情報だけを対象にします。旧警報コードや旧情報名からレベルを推定せず、気象庁R8電文に明記されたレベルを使用します。
 
-- 大雨：注意報=2、警報=3、危険警報相当=4、特別警報=5
-- 土砂災害：注意報=2、警報=3、土砂災害警戒情報等=4、特別警報=5
+| 電文のレベルコード | 大雨 | 土砂災害 |
+|---:|---|---|
+| `21`（レベル2） | レベル2大雨注意報 | レベル2土砂災害注意報 |
+| `31`（レベル3） | レベル3大雨警報 | レベル3土砂災害警報 |
+| `41`（レベル4） | レベル4大雨危険警報 | レベル4土砂災害危険警報 |
+| `51`（レベル5） | レベル5大雨特別警報 | レベル5土砂災害特別警報 |
 
-これはアプリ内の便宜的な分類です。気象庁の「警戒レベル」と各防災気象情報は完全な1対1ではありません。
+判定対象は`properties[].type`が次の要素だけです。
+
+- `大雨浸水危険度`
+- `土砂災害危険度`
+
+`significancyPart`を現在発表中の情報レベル、`criteriaPeriod`を今後の予測レベルとして別々に保存します。情報名と`level`は`significancyPart`だけで決定し、予測値を現在の情報名へ繰り上げません。例えば、現在コード`31`、今後の時間帯のコード`41`であれば、表示は「レベル3…警報（現在L3→予測L4）」となります。
+
+旧仕様のコード`10`、`03`、`33`、`49`や旧名称「土砂災害警戒情報」などは、レベル判定の代替値として使用しません。雷、濃霧など、上記2種類以外の危険度も本システムの大雨・土砂災害判定には含めません。
+
+詳細は[`docs/JMA_R8_WARNING_LEVELS.md`](docs/JMA_R8_WARNING_LEVELS.md)を参照してください。
 
 ## systemdで常駐させる
 
@@ -203,8 +216,10 @@ Licensed under the MIT License
 
 ## ドキュメント
 
+- [`CHANGELOG.md`](CHANGELOG.md) — バージョンごとの変更履歴
 - [`ATTRIBUTION.md`](ATTRIBUTION.md) — クレジットと派生版での表示方法
 - [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) — 外部データ・第三者ライセンス
 - [`SECURITY.md`](SECURITY.md) — 安全な運用と脆弱性報告
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — Issue・Pull Requestの方針
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — 構成とデータフロー
+- [`docs/JMA_R8_WARNING_LEVELS.md`](docs/JMA_R8_WARNING_LEVELS.md) — 令和8年新体系の判定仕様

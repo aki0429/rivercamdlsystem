@@ -1,6 +1,6 @@
 {
   "name": "rivercamdlsystem",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "JMA warning log and MLIT river camera history viewer/exporter",
   "private": true,
   "type": "module",

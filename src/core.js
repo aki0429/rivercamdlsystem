@@ -122,59 +122,90 @@ export async function mapLimit(items, limit, worker) {
   return results;
 }
 
+export const WARNING_CLASSIFICATION_VERSION = 'jma-r8-levels-2026-05';
+
 const isActiveWarning = warning => !/解除|発表警報・注意報はなし/.test(String(warning?.status || ''));
-const hasProperty = (warning, pattern) => (warning?.properties || []).some(property => pattern.test(String(property?.type || '')));
-const propertyDangerLevel = warning => {
-  let level = 0;
-  for (const property of warning?.properties || []) {
-    const locals = [
-      ...(property?.significancyPart?.locals || []),
-      ...(property?.criteriaPeriod?.locals || [])
-    ];
-    for (const local of locals) {
-      const code = String(local?.code || '');
-      // R8形式の危険度コードは、21/31/41/51の十の位が警戒レベルに対応する。
-      if (/^[2-5]1$/.test(code)) level = Math.max(level, Number(code[0]));
-      const match = String(local?.sentence || '').match(/警戒レベル\s*([2-5])/);
-      if (match) level = Math.max(level, Number(match[1]));
-    }
+const R8_LEVEL_CODES = new Map([
+  ['21', 2],
+  ['31', 3],
+  ['41', 4],
+  ['51', 5]
+]);
+const R8_PROPERTY_HAZARDS = new Map([
+  ['大雨浸水危険度', 'rain'],
+  ['土砂災害危険度', 'landslide']
+]);
+const R8_LEVEL_LABELS = {
+  rain: {
+    2: 'レベル2大雨注意報',
+    3: 'レベル3大雨警報',
+    4: 'レベル4大雨危険警報',
+    5: 'レベル5大雨特別警報'
+  },
+  landslide: {
+    2: 'レベル2土砂災害注意報',
+    3: 'レベル3土砂災害警報',
+    4: 'レベル4土砂災害危険警報',
+    5: 'レベル5土砂災害特別警報'
   }
-  return level;
 };
 
+function r8LevelFromLocal(local) {
+  let level = R8_LEVEL_CODES.get(String(local?.code || '')) || 0;
+  // sentenceにも「警戒レベル４相当」のように明記される場合がある。
+  const sentence = String(local?.sentence || '').normalize('NFKC');
+  const match = sentence.match(/(?:警戒)?レベル\s*([2-5])/);
+  if (match) level = Math.max(level, Number(match[1]));
+  return level;
+}
+
+function r8PartLevel(property, partName) {
+  let level = 0;
+  for (const local of property?.[partName]?.locals || []) {
+    level = Math.max(level, r8LevelFromLocal(local));
+  }
+  return level;
+}
+
 export function warningDetails(warnings = []) {
-  const active = warnings.filter(isActiveWarning);
-  let rainLevel = 0;
-  let landslideLevel = 0;
+  let rainCurrentLevel = 0;
+  let rainForecastLevel = 0;
+  let landslideCurrentLevel = 0;
+  let landslideForecastLevel = 0;
 
-  for (const warning of active) {
-    const code = String(warning.code || '');
-    const explicitLevel = Math.max(Number(warning.level) || 0, propertyDangerLevel(warning));
-    const text = `${warning.name || ''} ${warning.status || ''}`;
-    const landslide = hasProperty(warning, /土砂災害/) || /土砂災害/.test(text);
-    const rain = hasProperty(warning, /大雨|浸水/) || (!landslide && ['10', '03', '33'].includes(code));
-
-    // 気象庁防災情報XMLコード: 33=大雨特別警報、03=大雨警報、
-    // 10=大雨注意報、49=土砂災害警戒情報（レベル4相当）。
-    if (rain && (code === '33' || explicitLevel >= 5)) rainLevel = Math.max(rainLevel, 5);
-    else if (rain && explicitLevel === 4) rainLevel = Math.max(rainLevel, 4);
-    else if (rain && (code === '03' || explicitLevel === 3)) rainLevel = Math.max(rainLevel, 3);
-    else if (rain && (code === '10' || explicitLevel === 2)) rainLevel = Math.max(rainLevel, 2);
-
-    if ((code === '33' && landslide) || (landslide && explicitLevel >= 5) || /土砂災害特別警報/.test(text)) landslideLevel = Math.max(landslideLevel, 5);
-    else if (code === '49' || (landslide && explicitLevel === 4) || /土砂災害警戒情報|土砂災害危険警報|大雨危険警報/.test(text)) landslideLevel = Math.max(landslideLevel, 4);
-    else if (code === '03' && landslide) landslideLevel = Math.max(landslideLevel, 3);
-    else if ((code === '10' || code === '29') && landslide) landslideLevel = Math.max(landslideLevel, 2);
+  for (const warning of warnings.filter(isActiveWarning)) {
+    for (const property of warning?.properties || []) {
+      const hazard = R8_PROPERTY_HAZARDS.get(String(property?.type || ''));
+      if (!hazard) continue;
+      const currentLevel = r8PartLevel(property, 'significancyPart');
+      const forecastLevel = r8PartLevel(property, 'criteriaPeriod');
+      if (hazard === 'rain') {
+        rainCurrentLevel = Math.max(rainCurrentLevel, currentLevel);
+        rainForecastLevel = Math.max(rainForecastLevel, forecastLevel);
+      } else {
+        landslideCurrentLevel = Math.max(landslideCurrentLevel, currentLevel);
+        landslideForecastLevel = Math.max(landslideForecastLevel, forecastLevel);
+      }
+    }
   }
 
+  // 情報名称と現在レベルはsignificancyPartで決まる。criteriaPeriodは
+  // 今後そのレベルに達する時間帯の予測なので、現在レベルへ混ぜない。
+  const rainLevel = rainCurrentLevel;
+  const landslideLevel = landslideCurrentLevel;
   const labels = [];
-  if (rainLevel) labels.push(({2: '大雨注意報', 3: '大雨警報', 4: '大雨危険警報', 5: '大雨特別警報'})[rainLevel]);
-  if (landslideLevel) labels.push(({2: '土砂災害注意報', 3: '土砂災害警報', 4: '土砂災害危険警報', 5: '土砂災害特別警報'})[landslideLevel]);
+  if (rainLevel) labels.push(R8_LEVEL_LABELS.rain[rainLevel]);
+  if (landslideLevel) labels.push(R8_LEVEL_LABELS.landslide[landslideLevel]);
   return {
+    classificationVersion: WARNING_CLASSIFICATION_VERSION,
     level: Math.max(rainLevel, landslideLevel),
     label: labels.length ? labels.join('・') : '発表なし',
     rainLevel,
-    landslideLevel
+    landslideLevel,
+    rainCurrentLevel,
+    rainForecastLevel,
+    landslideCurrentLevel,
+    landslideForecastLevel
   };
 }
 
